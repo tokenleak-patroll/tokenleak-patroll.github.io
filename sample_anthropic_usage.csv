@@ -1,0 +1,10 @@
+usage_date,workspace_name,model,requests,uncached_input_tokens,cache_creation_input_tokens,cache_read_input_tokens,output_tokens
+2026-11-01,Support,claude-sonnet-5-5,18400,118220000,6800000,8800000,3290000
+2026-11-01,"Search, Production",claude-sonnet-4-6,10900,91300000,5200000,12100000,2110000
+2026-11-08,Support,claude-sonnet-5-5,19600,122420000,6420000,9520000,3450000
+2026-11-08,"Search, Production",claude-sonnet-4-6,12100,98160000,7400000,15200000,2380000
+2026-11-15,Support,claude-sonnet-5-5,20250,124920000,7210000,9620000,3610000
+2026-11-15,"Search, Production",claude-sonnet-4-6,11450,94120000,6510000,14100000,2320000
+2026-11-22,Support,claude-sonnet-5-5,24400,135000000,7670000,11500000,4120000
+2026-11-22,"Search, Production",claude-sonnet-4-6,16100,114600000,8550000,17900000,2830000
+2026-11-01,Labels,claude-haiku-4-5,60000,42800000,0,0,3510000

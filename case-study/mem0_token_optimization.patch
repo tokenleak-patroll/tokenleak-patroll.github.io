@@ -1,0 +1,513 @@
+diff --git a/mem0/configs/base.py b/mem0/configs/base.py
+index 5955ade..4e50a28 100644
+--- a/mem0/configs/base.py
++++ b/mem0/configs/base.py
+@@ -55,6 +55,14 @@ class MemoryConfig(BaseModel):
+         description="Custom instructions for fact extraction",
+         default=None,
+     )
++    skip_trivial_messages: bool = Field(
++        description="Skip embedding and LLM extraction for purely phatic greeting/acknowledgment turns.",
++        default=False,
++    )
++    compact_extraction_prompt: bool = Field(
++        description="Omit empty boilerplate sections (Summary, Last k Messages, Recently Extracted) in V3 extraction prompts.",
++        default=False,
++    )
+ 
+ 
+ class AzureConfig(BaseModel):
+diff --git a/mem0/configs/llms/anthropic.py b/mem0/configs/llms/anthropic.py
+index 7c04ebf..d497b04 100644
+--- a/mem0/configs/llms/anthropic.py
++++ b/mem0/configs/llms/anthropic.py
+@@ -24,6 +24,9 @@ class AnthropicConfig(BaseLlmConfig):
+         # Anthropic-specific parameters
+         anthropic_base_url: Optional[str] = None,
+         enable_sampling_parameters: Optional[bool] = None,
++        enable_prompt_caching: bool = True,
++        prompt_cache_min_chars: int = 2048,
++        prompt_cache_ttl: Optional[str] = None,
+     ):
+         """
+         Initialize Anthropic configuration.
+@@ -40,6 +43,9 @@ class AnthropicConfig(BaseLlmConfig):
+             http_client_proxies: HTTP client proxy settings, defaults to None
+             anthropic_base_url: Anthropic API base URL, defaults to None
+             enable_sampling_parameters: Enable sampling parameters, defaults to None
++            enable_prompt_caching: Attach Anthropic ephemeral cache_control to long static system prompts, defaults to True
++            prompt_cache_min_chars: Minimum system prompt character length before enabling cache_control, defaults to 2048
++            prompt_cache_ttl: Optional Anthropic prompt cache TTL (e.g. "5m" or "1h"), defaults to None
+         """
+         # Initialize base parameters
+         super().__init__(
+@@ -57,3 +63,6 @@ class AnthropicConfig(BaseLlmConfig):
+         # Anthropic-specific parameters
+         self.anthropic_base_url = anthropic_base_url
+         self.enable_sampling_parameters = enable_sampling_parameters
++        self.enable_prompt_caching = enable_prompt_caching
++        self.prompt_cache_min_chars = prompt_cache_min_chars
++        self.prompt_cache_ttl = prompt_cache_ttl
+diff --git a/mem0/configs/llms/openai.py b/mem0/configs/llms/openai.py
+index 94f8a11..66a3a33 100644
+--- a/mem0/configs/llms/openai.py
++++ b/mem0/configs/llms/openai.py
+@@ -31,6 +31,8 @@ class OpenAIConfig(BaseLlmConfig):
+         site_url: Optional[str] = None,
+         app_name: Optional[str] = None,
+         store: Optional[bool] = None,
++        prompt_cache_key: Optional[str] = None,
++        prompt_cache_retention: Optional[str] = None,
+         # Response monitoring callback
+         response_callback: Optional[Callable[[Any, dict, dict], None]] = None,
+     ):
+@@ -87,6 +89,8 @@ class OpenAIConfig(BaseLlmConfig):
+         self.site_url = site_url
+         self.app_name = app_name
+         self.store = store
++        self.prompt_cache_key = prompt_cache_key
++        self.prompt_cache_retention = prompt_cache_retention
+ 
+         # Response monitoring
+         self.response_callback = response_callback
+diff --git a/mem0/configs/prompts.py b/mem0/configs/prompts.py
+index bdcb6af..0491f55 100644
+--- a/mem0/configs/prompts.py
++++ b/mem0/configs/prompts.py
+@@ -1,4 +1,5 @@
+ import json
++import re
+ from datetime import datetime, timezone
+ 
+ MEMORY_ANSWER_PROMPT = """
+@@ -1013,6 +1014,12 @@ def _resolve_dates(current_date=None, observation_date=None):
+     return current_date, observation_date
+ 
+ 
++def get_fact_retrieval_prompt(current_date=None):
++    """Build FACT_RETRIEVAL_PROMPT with a fresh runtime date instead of import-time date."""
++    today = current_date or datetime.now(timezone.utc).date().isoformat()
++    return re.sub(r"Today's date is \d{4}-\d{2}-\d{2}", f"Today's date is {today}", FACT_RETRIEVAL_PROMPT)
++
++
+ def generate_additive_extraction_prompt(
+     summary=None,
+     recently_extracted_memories=None,
+@@ -1024,6 +1031,7 @@ def generate_additive_extraction_prompt(
+     timestamp=None,
+     custom_instructions=None,
+     use_input_language=False,
++    compact=False,
+ ):
+     """Build the user prompt for additive (ADD-only) extraction with linking.
+ 
+@@ -1032,14 +1040,22 @@ def generate_additive_extraction_prompt(
+     """
+     current_date, observation_date = _resolve_dates(current_date, timestamp)
+ 
++    formatted_summary = _format_summary(summary)
++    formatted_history = _format_conversation_history(last_k_messages)
++
+     sections = []
+-    sections.append(f"## Summary\n{_format_summary(summary)}")
+-    sections.append(f"## Last k Messages\n{_format_conversation_history(last_k_messages)}")
+-    sections.append(f"## Recently Extracted Memories\n{_serialize_memories(recently_extracted_memories)}")
+-    sections.append(f"## Existing Memories\n{_serialize_memories(existing_memories)}")
++    if not compact or formatted_summary:
++        sections.append(f"## Summary\n{formatted_summary}")
++    if not compact or formatted_history:
++        sections.append(f"## Last k Messages\n{formatted_history}")
++    if not compact or recently_extracted_memories:
++        sections.append(f"## Recently Extracted Memories\n{_serialize_memories(recently_extracted_memories)}")
++    if not compact or existing_memories:
++        sections.append(f"## Existing Memories\n{_serialize_memories(existing_memories)}")
+     sections.append(f"## New Messages\n{_format_new_messages(new_messages)}")
+     sections.append(f"## Observation Date\n{observation_date}")
+-    sections.append(f"## Current Date\n{current_date}")
++    if not compact or current_date != observation_date:
++        sections.append(f"## Current Date\n{current_date}")
+ 
+     if custom_instructions:
+         sections.append(f"## Custom Instructions\n{custom_instructions}")
+diff --git a/mem0/configs/rerankers/llm.py b/mem0/configs/rerankers/llm.py
+index 9fa5276..baac9a5 100644
+--- a/mem0/configs/rerankers/llm.py
++++ b/mem0/configs/rerankers/llm.py
+@@ -52,3 +52,12 @@ class LLMRerankerConfig(BaseRerankerConfig):
+         description="Nested LLM configuration with 'provider' and 'config' keys. "
+         "Overrides top-level provider/model/api_key when provided.",
+     )
++    batch_scoring: bool = Field(
++        default=False,
++        description="Score multiple candidate documents in a single structured JSON LLM call to eliminate N+1 API calls.",
++    )
++    batch_size: int = Field(
++        default=20,
++        ge=1,
++        description="Maximum number of documents scored per LLM call when batch_scoring is enabled.",
++    )
+diff --git a/mem0/llms/anthropic.py b/mem0/llms/anthropic.py
+index e0e0834..39a9abb 100644
+--- a/mem0/llms/anthropic.py
++++ b/mem0/llms/anthropic.py
+@@ -124,12 +124,31 @@ class AnthropicLLM(LLMBase):
+             else:
+                 filtered_messages.append(message)
+ 
++        system_payload = system_message
++        if (
++            isinstance(system_message, str)
++            and system_message
++            and getattr(self.config, "enable_prompt_caching", False)
++            and len(system_message) >= getattr(self.config, "prompt_cache_min_chars", 2048)
++        ):
++            cache_control = {"type": "ephemeral"}
++            ttl = getattr(self.config, "prompt_cache_ttl", None)
++            if ttl:
++                cache_control["ttl"] = ttl
++            system_payload = [
++                {
++                    "type": "text",
++                    "text": system_message,
++                    "cache_control": cache_control,
++                }
++            ]
++
+         params = self._get_supported_params(messages=messages, **kwargs)
+         params.update(
+             {
+                 "model": self.config.model,
+                 "messages": filtered_messages,
+-                "system": system_message,
++                "system": system_payload,
+             }
+         )
+ 
+diff --git a/mem0/llms/openai.py b/mem0/llms/openai.py
+index 380f00b..3f369c2 100644
+--- a/mem0/llms/openai.py
++++ b/mem0/llms/openai.py
+@@ -132,6 +132,10 @@ class OpenAILLM(LLMBase):
+             # reject unknown fields, so `store` must be opt-in, not opt-out.
+             if self.config.store is not None:
+                 params["store"] = self.config.store
++            if getattr(self.config, "prompt_cache_key", None) is not None:
++                params["prompt_cache_key"] = self.config.prompt_cache_key
++            if getattr(self.config, "prompt_cache_retention", None) is not None:
++                params["prompt_cache_retention"] = self.config.prompt_cache_retention
+ 
+         if response_format:
+             params["response_format"] = response_format
+diff --git a/mem0/memory/main.py b/mem0/memory/main.py
+index 07326f4..514bc8e 100644
+--- a/mem0/memory/main.py
++++ b/mem0/memory/main.py
+@@ -53,6 +53,7 @@ from mem0.memory.storage import SQLiteManager
+ from mem0.memory.telemetry import MEM0_TELEMETRY, capture_event
+ from mem0.memory.utils import (
+     extract_json,
++    is_trivial_phatic_messages,
+     parse_messages,
+     parse_vision_messages,
+     process_telemetry_filters,
+@@ -919,6 +920,15 @@ class Memory(MemoryBase):
+ 
+         # Phase 0: Context gathering
+         session_scope = _build_session_scope(filters)
++        custom_instr = prompt or self.custom_instructions
++        if (
++            getattr(self.config, "skip_trivial_messages", False)
++            and not custom_instr
++            and is_trivial_phatic_messages(messages)
++        ):
++            self.db.save_messages(messages, session_scope)
++            return []
++
+         last_messages = self.db.get_last_messages(session_scope, limit=10)
+         parsed_messages = parse_messages(messages)
+ 
+@@ -945,13 +955,12 @@ class Memory(MemoryBase):
+         if is_agent_scoped:
+             system_prompt += AGENT_CONTEXT_SUFFIX
+ 
+-        custom_instr = prompt or self.custom_instructions
+-
+         user_prompt = generate_additive_extraction_prompt(
+             existing_memories=existing_memories,
+             new_messages=parsed_messages,
+             last_k_messages=last_messages,
+             custom_instructions=custom_instr,
++            compact=getattr(self.config, "compact_extraction_prompt", False),
+         )
+ 
+         try:
+@@ -2603,6 +2612,15 @@ class AsyncMemory(MemoryBase):
+ 
+         # Phase 0: Context gathering
+         session_scope = _build_session_scope(effective_filters)
++        custom_instr = prompt or self.custom_instructions
++        if (
++            getattr(self.config, "skip_trivial_messages", False)
++            and not custom_instr
++            and is_trivial_phatic_messages(messages)
++        ):
++            await asyncio.to_thread(self.db.save_messages, messages, session_scope)
++            return []
++
+         last_messages = await asyncio.to_thread(self.db.get_last_messages, session_scope, 10)
+         parsed_messages = parse_messages(messages)
+ 
+@@ -2630,13 +2648,12 @@ class AsyncMemory(MemoryBase):
+         if is_agent_scoped:
+             system_prompt += AGENT_CONTEXT_SUFFIX
+ 
+-        custom_instr = prompt or self.custom_instructions
+-
+         user_prompt = generate_additive_extraction_prompt(
+             existing_memories=existing_memories,
+             new_messages=parsed_messages,
+             last_k_messages=last_messages,
+             custom_instructions=custom_instr,
++            compact=getattr(self.config, "compact_extraction_prompt", False),
+         )
+ 
+         try:
+diff --git a/mem0/memory/utils.py b/mem0/memory/utils.py
+index 566596c..91a2bd9 100644
+--- a/mem0/memory/utils.py
++++ b/mem0/memory/utils.py
+@@ -76,6 +76,56 @@ def parse_messages(messages):
+     return response
+ 
+ 
++_PHATIC_PATTERNS = re.compile(
++    r"^(?:"
++    r"hi|hello|hey|yo|sup|hiya|howdy|greetings|"
++    r"good\s+(?:morning|afternoon|evening|night)|"
++    r"thanks?(?:\s+(?:so\s+much|a\s+lot))?|thank\s+you(?:\s+(?:so\s+much|very\s+much))?|thx|ty|tysm|"
++    r"ok|okay|k|kk|yep|yup|yeah|yes|no|nope|sure|got\s+it|sounds\s+good|"
++    r"great|awesome|cool|nice|perfect|understood|acknowledged|"
++    r"bye|goodbye|see\s+ya|see\s+you(?:\s+later)?|"
++    r"how\s+are\s+you|how\s+can\s+i\s+help(?:\s+you)?(?:\s+today)?|"
++    r"안녕(?:하세요)?|하이|헬로|(?:네\s+)?감사(?:합니다|해요)?|(?:네\s+)?고마워(?:요)?|고맙습니다|"
++    r"네|예|응|ㅇㅇ|(?:네\s+|예\s+)?알겠(?:습니다|어요)|(?:네\s+|예\s+)?확인(?:했습니다|했어요)|좋아요|좋습니다|수고(?:하세요|하셨습니다)|"
++    r"こんにちは|おはよう|ありがとう(?:ございます)?|了解|はい|わかりました"
++    r")[\s!.,?~]*$",
++    re.IGNORECASE,
++)
++
++
++def is_trivial_phatic_messages(messages: List[Dict[str, Any]], max_chars: int = 64) -> bool:
++    """Conservatively detect purely phatic turns (greetings/acks) with zero extractable facts.
++
++    Returns True ONLY when every non-system message has short plain-text content
++    matching known greeting/acknowledgment phrases (no numbers, URLs, or substantive clauses).
++    """
++    if not messages:
++        return False
++    saw_non_system = False
++    for msg in messages:
++        if not isinstance(msg, dict):
++            return False
++        role = msg.get("role")
++        if role == "system":
++            continue
++        saw_non_system = True
++        content = msg.get("content")
++        if not isinstance(content, str):
++            return False
++        cleaned = re.sub(r"\s+", " ", content).strip()
++        if not cleaned:
++            continue
++        if len(cleaned) > max_chars or re.search(r"\d|https?://|@", cleaned):
++            return False
++        # Split simple two-part greetings like "Hello! How can I help you today?"
++        clauses = [c.strip() for c in re.split(r"[!?.]+", cleaned) if c.strip()]
++        if not clauses or len(clauses) > 2:
++            return False
++        if not all(_PHATIC_PATTERNS.match(clause) for clause in clauses):
++            return False
++    return saw_non_system
++
++
+ def format_entities(entities):
+     if not entities:
+         return ""
+diff --git a/mem0/reranker/llm_reranker.py b/mem0/reranker/llm_reranker.py
+index d7927fa..3f05646 100644
+--- a/mem0/reranker/llm_reranker.py
++++ b/mem0/reranker/llm_reranker.py
+@@ -1,9 +1,11 @@
++import json
+ import logging
+ import re
+ from typing import Any, Dict, List, Union
+ 
+ from mem0.configs.rerankers.base import BaseRerankerConfig
+ from mem0.configs.rerankers.llm import LLMRerankerConfig
++from mem0.memory.utils import extract_json, remove_code_blocks
+ from mem0.reranker.base import BaseReranker
+ from mem0.utils.factory import LlmFactory
+ 
+@@ -88,9 +90,100 @@ class LLMReranker(BaseReranker):
+         "Do not include any explanation or additional text."
+     )
+ 
++    _BATCH_SYSTEM_PROMPT = (
++        "You are a relevance scoring assistant. "
++        "Given a query and a numbered JSON list of candidate documents, score each document's relevance "
++        "to the query on a scale from 0.0 (not relevant) to 1.0 (perfectly relevant).\n"
++        'Return ONLY valid JSON: {"scores": [{"id": 0, "score": 0.85}, ...]} with one entry per document ID. '
++        "Do not include explanations or extra text."
++    )
++
+     # Maximum character length for query and document inputs to prevent prompt flooding.
+     _MAX_INPUT_LEN = 4000
+ 
++    def _extract_doc_text(self, doc: Dict[str, Any]) -> str:
++        if 'memory' in doc:
++            return doc['memory']
++        if 'text' in doc:
++            return doc['text']
++        if 'content' in doc:
++            return doc['content']
++        return str(doc)
++
++    def _parse_batch_scores(self, response_text: str, count: int) -> Dict[int, float]:
++        cleaned = remove_code_blocks(response_text)
++        payload = json.loads(extract_json(cleaned))
++        raw_scores = payload.get("scores", []) if isinstance(payload, dict) else payload
++        if not isinstance(raw_scores, list):
++            raise ValueError("Batch reranker response missing 'scores' list")
++        parsed: Dict[int, float] = {}
++        for item in raw_scores:
++            if not isinstance(item, dict) or "id" not in item or "score" not in item:
++                continue
++            idx = int(item["id"])
++            if 0 <= idx < count:
++                parsed[idx] = min(max(float(item["score"]), 0.0), 1.0)
++        if not parsed:
++            raise ValueError("Batch reranker parsed zero valid scores")
++        return parsed
++
++    def _score_single(self, safe_query: str, doc: Dict[str, Any]) -> Dict[str, Any]:
++        doc_text = self._extract_doc_text(doc)
++        try:
++            safe_doc = doc_text[: self._MAX_INPUT_LEN]
++            user_message = f"Query: {safe_query}\n\nDocument: {safe_doc}"
++            response = self.llm.generate_response(
++                messages=[
++                    {"role": "system", "content": self._system_prompt},
++                    {"role": "user", "content": user_message},
++                ]
++            )
++            score = self._extract_score(response)
++            scored_doc = doc.copy()
++            scored_doc['rerank_score'] = score
++            return scored_doc
++        except Exception as e:
++            logger.warning("LLM reranking failed for a document, assigning neutral score: %s", e)
++            scored_doc = doc.copy()
++            scored_doc['rerank_score'] = 0.5
++            return scored_doc
++
++    def _rerank_batch(self, safe_query: str, documents: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
++        batch_size = max(1, int(getattr(self.config, "batch_size", 20) or 20))
++        scored_docs: List[Dict[str, Any]] = []
++        for start in range(0, len(documents), batch_size):
++            chunk = documents[start : start + batch_size]
++            candidate_payload = [
++                {"id": idx, "text": self._extract_doc_text(doc)[: self._MAX_INPUT_LEN]}
++                for idx, doc in enumerate(chunk)
++            ]
++            user_message = (
++                f"Query: {safe_query}\n\n"
++                f"Documents:\n{json.dumps(candidate_payload, ensure_ascii=False)}"
++            )
++            try:
++                response = self.llm.generate_response(
++                    messages=[
++                        {"role": "system", "content": self._BATCH_SYSTEM_PROMPT},
++                        {"role": "user", "content": user_message},
++                    ],
++                    response_format={"type": "json_object"},
++                )
++                score_map = self._parse_batch_scores(response, len(chunk))
++                for idx, doc in enumerate(chunk):
++                    scored_doc = doc.copy()
++                    scored_doc["rerank_score"] = score_map.get(idx, 0.5)
++                    scored_docs.append(scored_doc)
++            except Exception as e:
++                logger.warning(
++                    "Batch LLM reranking failed for chunk of %d docs (%s); falling back to per-document scoring",
++                    len(chunk),
++                    e,
++                )
++                for doc in chunk:
++                    scored_docs.append(self._score_single(safe_query, doc))
++        return scored_docs
++
+     def _extract_score(self, response_text: str) -> float:
+         """Extract numerical score from LLM response."""
+         # Prefer a decimal, fall back to an integer, then clamp: out-of-range outputs
+@@ -118,49 +211,19 @@ class LLMReranker(BaseReranker):
+         """
+         if not documents:
+             return documents
+-        
+-        scored_docs = []
+-        
+-        for doc in documents:
+-            # Extract text content
+-            if 'memory' in doc:
+-                doc_text = doc['memory']
+-            elif 'text' in doc:
+-                doc_text = doc['text']  
+-            elif 'content' in doc:
+-                doc_text = doc['content']
+-            else:
+-                doc_text = str(doc)
+-            
+-            try:
+-                # Truncate inputs to prevent prompt flooding, then send as separate
+-                # system/user messages so instructions cannot be overridden by user data.
+-                safe_query = query[: self._MAX_INPUT_LEN]
+-                safe_doc = doc_text[: self._MAX_INPUT_LEN]
+-                user_message = f"Query: {safe_query}\n\nDocument: {safe_doc}"
+ 
+-                response = self.llm.generate_response(
+-                    messages=[
+-                        {"role": "system", "content": self._system_prompt},
+-                        {"role": "user", "content": user_message},
+-                    ]
+-                )
+-                
+-                # Extract score from response
+-                score = self._extract_score(response)
+-                
+-                # Create scored document
+-                scored_doc = doc.copy()
+-                scored_doc['rerank_score'] = score
+-                scored_docs.append(scored_doc)
++        safe_query = query[: self._MAX_INPUT_LEN]
++        use_batch = (
++            bool(getattr(self.config, "batch_scoring", False))
++            and not getattr(self.config, "scoring_prompt", None)
++            and len(documents) > 1
++        )
++
++        if use_batch:
++            scored_docs = self._rerank_batch(safe_query, documents)
++        else:
++            scored_docs = [self._score_single(safe_query, doc) for doc in documents]
+ 
+-            except Exception as e:
+-                # Fallback: assign neutral score if scoring fails
+-                logger.warning("LLM reranking failed for a document, assigning neutral score: %s", e)
+-                scored_doc = doc.copy()
+-                scored_doc['rerank_score'] = 0.5
+-                scored_docs.append(scored_doc)
+-        
+         # Sort by relevance score in descending order
+         scored_docs.sort(key=lambda x: x['rerank_score'], reverse=True)
+         

@@ -1,0 +1,26 @@
+name: TokenLeak Guard
+
+on:
+  pull_request:
+    paths:
+      - "**/*.py"
+      - "**/*.ts"
+      - "**/*.tsx"
+      - "**/*.js"
+
+permissions:
+  contents: read
+  pull-requests: write
+
+jobs:
+  tokenleak-guard:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: tokenleak-patroll/tokenleak-patroll.github.io/engine/tokenleak_guard@main
+        with:
+          paths: "src"
+          fail-on: "high"
+          monthly-calls: "100000"
+          lang: "en"
+          comment-on-pr: "true"

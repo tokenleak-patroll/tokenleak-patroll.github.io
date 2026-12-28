@@ -1,0 +1,405 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="theme-color" content="#F8FAFC">
+  <meta name="referrer" content="no-referrer">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; worker-src 'self'; base-uri 'none'; form-action 'none'">
+  <title>TokenLeak PATROLL — LLM 비용 진단 · 파레토 검증 · CI 가드</title>
+  <meta name="description" content="OpenAI·Claude 청구서 CSV를 브라우저에서 분석하세요. 실트래픽 200건으로 비용과 품질을 검증하고, 레포 권한 없이 패치와 회귀 테스트를 받으세요.">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Cpath fill='%230F2B46' d='M16 0 31 8 16 16 1 8Z M1 13 16 21 31 13V19L16 27 1 19Z'/%3E%3Cpath fill='%23059669' d='M1 21 16 29 31 21V24L16 32 1 24Z'/%3E%3C/svg%3E">
+  <link rel="stylesheet" href="./styles.css">
+  <script type="module" src="./app.js"></script>
+</head>
+<body>
+<svg class="sprite" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+  <defs>
+    <symbol id="brand" viewBox="0 0 36 36">
+      <path fill="#0F2B46" d="M18 1 35 10 18 19 1 10Z"/>
+      <path fill="#059669" d="m1 14 17 9 17-9v5l-17 9-17-9Zm0 9 17 9 17-9v4l-17 9-17-9Z"/>
+    </symbol>
+    <symbol id="arrow" viewBox="0 0 24 24"><path d="M4 12h16m-7-7 7 7-7 7"/></symbol>
+    <symbol id="external" viewBox="0 0 24 24"><path d="M5 19 19 5M6 5h13v13"/></symbol>
+    <symbol id="lock" viewBox="0 0 24 24"><rect x="4.5" y="10" width="15" height="11" rx="2"/><path d="M8 10V7a4 4 0 1 1 8 0v3m-4 5v2"/></symbol>
+    <symbol id="clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></symbol>
+    <symbol id="shield" viewBox="0 0 24 24"><path d="M4 5q4 0 8-3 4 3 8 3v6q0 7-8 11-8-4-8-11ZM9 12l2 2 4-4"/></symbol>
+    <symbol id="csv" viewBox="0 0 24 24"><path d="M13 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9L13 2Zm0 1v6h6M8 13h8m-8 4h8m-5-4v4"/></symbol>
+    <symbol id="calc" viewBox="0 0 24 24"><rect x="5" y="2" width="14" height="20" rx="2"/><path d="M9 6h6m-6 5h.01m3 0h.01m3 0h.01m-6 3h.01m3 0h.01m3 0v3m-6 0h.01m3 0h.01"/></symbol>
+    <symbol id="git" viewBox="0 0 24 24"><circle cx="6" cy="5" r="2.5"/><circle cx="6" cy="19" r="2.5"/><circle cx="18" cy="7" r="2.5"/><path d="M6 7.5v9M18 10c0 6-10 2-11 7"/></symbol>
+    <symbol id="info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 11v5m0-9v.1"/></symbol>
+    <symbol id="question" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M9.5 9.5A2.5 2.5 0 1 1 13 12c-1 .4-1 1-1 1.6m0 3v.1"/></symbol>
+    <symbol id="folder" viewBox="0 0 24 24"><path d="M3 18V6a2 2 0 0 1 2-2h5l2 3h7a2 2 0 0 1 2 2v2M3 19l3-8h16l-3 9H4a1 1 0 0 1-1-1Z"/></symbol>
+    <symbol id="copy" viewBox="0 0 24 24"><rect x="9" y="9" width="12" height="12" rx="2"/><path d="M15 5a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2"/></symbol>
+    <symbol id="printer" viewBox="0 0 24 24"><path d="M6 8V3h12v5M6 17H3v-7a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v7h-3M6 14h12v7H6Zm11-3h.01"/></symbol>
+    <symbol id="mail" viewBox="0 0 24 24"><rect x="2" y="4" width="20" height="16" rx="3"/><path d="m3 6 9 7 9-7"/></symbol>
+    <symbol id="check" viewBox="0 0 24 24"><path d="m5 12 4 4L19 6"/></symbol>
+    <symbol id="close" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></symbol>
+    <symbol id="down" viewBox="0 0 24 24"><path d="M12 4v16m-6-6 6 6 6-6"/></symbol>
+    <symbol id="wallet" viewBox="0 0 24 24"><path d="M20 8V5H5a2 2 0 0 0 0 4h16v11H5a2 2 0 0 1-2-2V7m18 6h-5v3h5"/></symbol>
+    <symbol id="target" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5"/><circle cx="12" cy="12" r="1"/></symbol>
+    <symbol id="trend" viewBox="0 0 24 24"><path d="m3 6 7 7 4-4 7 8m-7 0h7v-7"/></symbol>
+    <symbol id="calendar" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4m8-4v4"/></symbol>
+    <symbol id="pencil" viewBox="0 0 24 24"><path d="M4 16 17 3l4 4L8 20l-5 1 1-5ZM14 6l4 4"/></symbol>
+    <symbol id="cache" viewBox="0 0 24 24"><ellipse cx="12" cy="6" rx="8" ry="3"/><path d="M4 6v12a8 3 0 0 0 16 0V6M4 12a8 3 0 0 0 16 0"/></symbol>
+    <symbol id="skip" viewBox="0 0 24 24"><path d="m5 4 11 8-11 8ZM19 5v14"/></symbol>
+    <symbol id="batch" viewBox="0 0 24 24"><path d="m2 7 10-5 10 5-10 5ZM2 12l10 5 10-5M2 17l10 5 10-5"/></symbol>
+    <symbol id="compact" viewBox="0 0 24 24"><path d="M9 3v6H3m18 0h-6V3M3 15h6v6m6 0v-6h6"/></symbol>
+    <symbol id="plot" viewBox="0 0 24 24"><path d="M3 3v18h18M7 6l6 3 6 8"/><circle cx="7" cy="6" r="2"/><circle cx="13" cy="9" r="2"/><circle cx="19" cy="17" r="2"/></symbol>
+    <symbol id="bot" viewBox="0 0 24 24"><rect x="4" y="7" width="16" height="13" rx="3"/><path d="M12 7V3H9m0 9v2m6-2v2M2 12v3m20-3v3"/></symbol>
+    <symbol id="alert" viewBox="0 0 24 24"><path d="M10.3 4a2 2 0 0 1 3.4 0l8.1 14A2 2 0 0 1 20 21H4a2 2 0 0 1-1.8-3ZM12 9v4m0 3.5v.2"/></symbol>
+  </defs>
+</svg>
+<header class="site-head">
+  <div class="wrap head-row">
+    <a class="logo" href="#top"><svg aria-hidden="true"><use href="#brand"/></svg>TokenLeak<span>PATROLL</span></a>
+    <nav>
+      <a href="#scanner" data-en="Scanner">비용 진단</a>
+      <a href="#how" data-en="How it works">작동 방식</a>
+      <a href="#pareto" data-en="Pareto demo">파레토 데모</a>
+      <a href="#pricing" data-en="CI &amp; pricing">CI 가드·요금</a>
+      <a href="#case" data-en="Case">사례</a>
+    </nav>
+    <div class="languages" role="group" aria-label="한국어 / English">
+      <button type="button" lang="ko" aria-pressed="true" data-lang="ko">KR</button>
+      <button type="button" lang="en" aria-pressed="false" data-lang="en">EN</button>
+    </div>
+    <a class="btn primary" href="#pilot"><span data-en="Free audit">무료 진단 신청</span><svg class="ic"><use href="#arrow"/></svg></a>
+  </div>
+</header>
+<main class="wrap" id="top">
+  <section class="hero">
+    <div class="hero-copy">
+      <div class="eyebrow"><span class="pulse"></span><span data-en="LLM cost leak scanner">LLM 비용 누수 스캐너</span></div>
+      <h1 lang="ko">OpenAI · Claude 청구서에서 <br> <em>코드로 새는 비용</em>을 10초 만에 찾아내세요</h1>
+      <h1 lang="en" hidden>Find <em>cost leaks in your code</em> <br> on your OpenAI or Claude bill in 10 seconds</h1>
+      <p class="hero-sub" data-en="Not generic prompt tips. 200-trace automated Pareto evals, zero-repo-access .patch delivery, and permanent GitHub CI cost guards.">단순 프롬프트 팁이 아닙니다. 200건 실트래픽 자동 Eval 파레토 검증 · 레포 권한 없는 .patch 납품 · GitHub CI 영구 방어까지.</p>
+      <div class="trust">
+        <span><svg class="ic"><use href="#lock"/></svg><span data-en="100% local CSV analysis">브라우저 100% 로컬 CSV 분석</span></span>
+        <span><svg class="ic"><use href="#git"/></svg><span data-en="No GitHub access needed">GitHub 레포 권한 불필요</span></span>
+        <span><svg class="ic"><use href="#shield"/></svg><span data-en="$0 if savings fall below 15% or quality fails">15% 미만 또는 품질 미달 시 0원</span></span>
+      </div>
+      <a class="inline preview-link" href="./pareto-report.html"><span data-en="View the CTO Pareto report demo">CTO 파레토 리포트 데모 보기</span><svg class="ic"><use href="#external"/></svg></a>
+    </div>
+    <svg class="illustration" viewBox="0 0 466 232" fill="none" aria-hidden="true">
+      <defs>
+        <pattern id="grid" width="64" height="36" patternUnits="userSpaceOnUse">
+          <path d="m0 0 64 36M0 36 64 0" stroke="#9EB6C6" stroke-width=".7"/>
+          <circle r="1.45" cx="32" cy="18" fill="#7092A8"/>
+        </pattern>
+        <radialGradient id="fade"><stop stop-color="white"/><stop offset="1" stop-color="white" stop-opacity="0"/></radialGradient>
+        <mask id="vignette"><rect width="466" height="232" fill="url(#fade)"/></mask>
+        <linearGradient id="mint" x2="1" y2=".55"><stop stop-color="#D8FCF0"/><stop offset="1" stop-color="#86E1BF"/></linearGradient>
+        <linearGradient id="plate" x2=".4" y2="1"><stop stop-color="#FFF"/><stop offset="1" stop-color="#E9F3F9"/></linearGradient>
+        <linearGradient id="edge"><stop stop-color="#DDEAF1"/><stop offset=".5" stop-color="#BBD1DE"/><stop offset=".51" stop-color="#F7FBFF"/><stop offset="1" stop-color="#BCD3DD"/></linearGradient>
+        <g id="slab" stroke-linejoin="round" stroke-width="1.35">
+          <path d="M-91 0v11q0 4 6 7l74 41q11 6 22 0l74-41q6-3 6-7V0" />
+          <path d="M-85-7-11-48Q0-54 11-48L85-7Q97 0 85 7L11 48Q0 54-11 48L-85 7Q-97 0-85-7Z"/>
+        </g>
+        <g id="node" stroke="#059669" stroke-width="1.2"><ellipse rx="4.7" ry="2.9" fill="white"/><ellipse rx="1.6" ry=".9" fill="#059669" stroke="none"/></g>
+        <g id="cube" stroke="#15896E" stroke-linejoin="round"><path d="m0 0 10-5.5L20 0v11L10 17 0 11Z" fill="#BAF4DF"/><path d="m0 0 10 5.5L20 0 10-5.5Z" fill="#F2FFFB"/><path d="M10 5.5 20 0v11l-10 6Z" fill="#70D3AF"/></g>
+      </defs>
+      <rect width="466" height="232" fill="url(#grid)" opacity=".67" mask="url(#vignette)"/>
+      <g stroke="#7894A8" stroke-width="1" stroke-linejoin="round">
+        <path d="M44 92h43l51 29h55M81 60l40 23h66M273 174l47 26h25l36-20M310 144h48l44-25h33M351 53l-55 31" stroke-dasharray="4 4"/>
+        <path d="M66 148h46l41-23h48M290 100l55-31h39l36-21M203 164l-48 27h-40M311 129h37l71 40" stroke="#059669" stroke-width="1.3"/>
+        <circle cx="81" cy="60" r="2" fill="#607D90"/><circle cx="351" cy="53" r="2" fill="#607D90"/>
+        <path d="M151 42h9m-4.5-4.5v9M370 96h10m-5-5v10M83 120h9m-4.5-4.5v9"/>
+      </g>
+      <use href="#node" x="66" y="148"/><use href="#node" x="115" y="191"/><use href="#node" x="419" y="169"/><use href="#node" x="420" y="48"/>
+      <use href="#cube" x="106" y="84"/><use href="#cube" x="374" y="136"/><use href="#cube" transform="translate(314 26) scale(.7)"/>
+      <g transform="translate(242 0)">
+        <path d="m-107 162 107-60 107 60L0 222Z" fill="#B4C7D3" opacity=".22"/>
+        <use href="#slab" y="146" fill="#153955" stroke="#0F2B46"/>
+        <use href="#slab" y="137" fill="url(#edge)" stroke="#173F58"/>
+        <path d="m-77 156 10 5m5 3 4 2m5 3 4 2M58 166l16-9" stroke="#0F2B46" stroke-width="2.4" stroke-linecap="round"/>
+        <path d="M-90 73v65M90 73v64M0 120v68" stroke="#527987" stroke-dasharray="3 3"/>
+        <use href="#slab" y="104" fill="#37C693" stroke="#047857"/>
+        <path d="M-85 97-11 56Q0 50 11 56L85 97Q97 104 85 111L11 152Q0 158-11 152L-85 111Q-97 104-85 97Z" stroke="#047857" fill="url(#mint)"/>
+        <path d="m-77 123 15 8m109 17 29-16" stroke="#DDFFF4" stroke-width="2.2" stroke-linecap="round"/>
+        <use href="#slab" y="70" fill="url(#edge)" stroke="#0F2B46"/>
+        <path d="M-85 63-11 22Q0 16 11 22L85 63Q97 70 85 77L11 118Q0 124-11 118L-85 77Q-97 70-85 63Z" stroke="#0F2B46" stroke-width="1.4" fill="url(#plate)"/>
+        <path d="m-69 92 3 2m4 2 3 2m4 2 3 2M55 100l15-8" stroke="#41617A" stroke-width="2" stroke-linecap="round"/>
+        <path d="m-78 70 78-43 78 43-78 43Z" stroke="#ACBFCC" stroke-dasharray="2 3"/>
+        <g transform="translate(0 66) scale(1 .56) rotate(-30)">
+          <use href="#brand" x="-35" y="-35" width="70" height="70"/>
+        </g>
+      </g>
+    </svg>
+  </section>
+  <div id="startup" role="status">로컬 파일로 여셨다면 정적 웹 서버에서 접속하세요. · If you opened the file directly, serve this folder over HTTP to load the ES modules.</div>
+  <section class="panel scanner" id="scanner">
+    <div class="tab-line">
+      <div role="tablist" aria-label="TokenLeak">
+        <button role="tab" aria-selected="true" id="tab-upload" aria-controls="upload"><svg class="ic"><use href="#csv"/></svg><span data-en="Upload CSV">CSV 업로드</span></button>
+        <button role="tab" aria-selected="false" tabindex="-1" id="tab-quick" aria-controls="quick"><svg class="ic"><use href="#calc"/></svg><span data-en="30s estimator">30초 빠른 추정기</span></button>
+        <button role="tab" aria-selected="false" tabindex="-1" id="tab-audit" aria-controls="audit"><svg class="ic"><use href="#git"/></svg><span data-en="Audited preset">실전 해부 프리셋</span><code>mem0</code></button>
+      </div>
+      <button class="quiet help"><svg class="ic"><use href="#question"/></svg><span data-en="CSV format">CSV 형식 안내</span></button>
+    </div>
+    <div role="tabpanel" id="upload" aria-labelledby="tab-upload">
+      <input id="file" type="file" accept=".csv,.tsv,text/csv,text/tab-separated-values" hidden>
+      <button id="drop" type="button">
+        <svg class="cloud" viewBox="0 0 48 44" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linejoin="round" stroke-linecap="round">
+          <path d="M15 31h-2a10 10 0 0 1-1-20 13 13 0 0 1 25 4 8 8 0 1 1 0 16h-4" fill="#F0F6FA"/>
+          <path d="M24 39V18m-8 8 8-8 8 8" stroke="#059669" stroke-width="2.8"/>
+        </svg>
+        <strong data-en="Drop a billing or usage CSV here">청구서 또는 사용량 CSV를 여기에 놓으세요</strong>
+        <small data-en="OpenAI or Anthropic · Up to 20 MB">OpenAI · Anthropic 지원 · 최대 20 MB</small>
+        <span class="btn primary"><svg class="ic"><use href="#folder"/></svg><span data-en="Choose file">파일 선택</span></span>
+      </button>
+      <div class="samples">
+        <strong data-en="Try a sample CSV">샘플 데이터로 체험하기</strong>
+        <button class="btn" data-sample="openai">
+          <svg class="vendor" viewBox="0 0 32 32" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linejoin="round">
+            <path id="knot" d="M10.2 19.35V9.1a7.2 7.2 0 0 1 13.96-2.36M10.2 12.65l8.9-5.13"/>
+            <use href="#knot" transform="rotate(60 16 16)"/><use href="#knot" transform="rotate(120 16 16)"/><use href="#knot" transform="rotate(180 16 16)"/><use href="#knot" transform="rotate(240 16 16)"/><use href="#knot" transform="rotate(300 16 16)"/>
+          </svg><span data-en="Load OpenAI sample">OpenAI 샘플 불러오기</span><svg class="ic"><use href="#arrow"/></svg>
+        </button>
+        <button class="btn" data-sample="anthropic">
+          <svg class="vendor" viewBox="0 0 32 32" aria-hidden="true"><path fill="currentColor" fill-rule="evenodd" d="m0 27 9-22h5.8L24 27h-5.4l-1.9-4.8H7.1L5.2 27Zm9-9.3h6l-3-7.6ZM17 5h5.4L32 27h-5.5Z"/></svg>
+          <span data-en="Load Anthropic sample">Anthropic 샘플 불러오기</span><svg class="ic"><use href="#arrow"/></svg>
+        </button>
+      </div>
+      <button class="quiet help mobile"><svg class="ic"><use href="#question"/></svg><span data-en="CSV format">CSV 형식 안내</span></button>
+      <div class="import-status" hidden><span></span><button class="quiet" id="clear"><svg class="ic"><use href="#close"/></svg><span data-en="Clear">지우기</span></button></div>
+      <details id="assumptions" hidden><summary data-en="Edit forecast assumptions">절감액 추정 조건 조정</summary><div class="fields"></div></details>
+    </div>
+    <div role="tabpanel" id="quick" aria-labelledby="tab-quick" hidden></div>
+    <div role="tabpanel" id="audit" aria-labelledby="tab-audit" hidden></div>
+    <div role="alert" id="error" hidden></div>
+  </section>
+  <noscript>이 진단에는 JavaScript가 필요합니다. Please enable JavaScript to run the scanner.</noscript>
+  <section id="results">
+    <div class="result-head">
+      <h2 data-en="Diagnostic results">비용 진단 결과</h2><span id="source"></span>
+      <div class="actions">
+        <button id="fx" class="quiet"></button>
+        <button id="brief" class="btn"><svg class="ic"><use href="#copy"/></svg><span data-en="Copy CTO brief">CTO 브리프 복사</span></button>
+        <button id="print" class="btn"><svg class="ic"><use href="#printer"/></svg><span data-en="Print / PDF">인쇄 / PDF</span></button>
+      </div>
+    </div>
+    <div id="report"></div>
+  </section>
+  <section id="how" class="service">
+    <div class="eyebrow"><svg class="ic"><use href="#batch"/></svg><span data-en="How it works">작동 방식</span></div>
+    <h2 data-en="What happens after Cursor or Claude suggests a fix?">Cursor나 Claude로 코드를 고친 뒤, 절감 효과는 어떻게 검증할까요?</h2>
+    <div class="comparison panel">
+      <div>
+        <h3 data-en="A 30-minute fix with an AI coding tool">일반 AI 코딩 툴로 30분 수정</h3>
+        <ul>
+          <li data-en="Enable caching with a default expiry time.">기본 만료 시간으로 프롬프트 캐싱을 켭니다.</li>
+          <li data-en="Review a few replies from a cheaper model.">경량 모델로 바꾼 뒤 몇 개의 답변을 직접 확인합니다.</li>
+          <li data-en="Your team handles rollout, rollback and testing.">팀에서 배포와 롤백, 회귀 테스트를 따로 준비합니다.</li>
+          <li data-en="Check the next bill for regressions.">다음 청구서를 보고 비용이 다시 늘었는지 확인합니다.</li>
+        </ul>
+      </div>
+      <div>
+        <h3 data-en="The four-stage TokenLeak PATROLL engine">TokenLeak PATROLL 4단계 엔진</h3>
+        <ul class="checks">
+          <li data-en="Replay request intervals to catch a 25% cache write premium when a 5-minute TTL expires between calls.">트래픽 간격 TTL 시뮬레이터로 5분 캐시가 만료돼 쓰기 할증 25%만 내는 구간을 찾습니다.</li>
+          <li data-en="Two judges compare 200 production traces. A quality drop over 2 percentage points blocks rollout.">실트래픽 200건을 두 심판 모델로 평가합니다. 품질이 2%p 넘게 떨어지면 배포하지 않습니다.</li>
+          <li data-en="Get a feature-flagged .patch with no repository access.">레포 권한 없이 기능 플래그가 달린 .patch를 받습니다.</li>
+          <li data-en="TokenLeak Guard checks every PR in GitHub Actions before merge.">GitHub Actions에서 TokenLeak Guard가 모든 PR을 병합 전에 검사합니다.</li>
+        </ul>
+      </div>
+    </div>
+    <ol class="pipeline">
+      <li class="panel">
+        <div><svg class="ic"><use href="#lock"/></svg>01</div>
+        <h3 data-en="Mask PII locally">로컬 PII 마스킹</h3>
+        <p data-en="Run tokenleak-sanitize locally. Share redacted traces, seven days of billing data and 1–3 LLM files.">tokenleak-sanitize로 개인정보를 가리고 익명화한 호출 기록, 7일치 청구서, LLM 호출 파일 1~3개를 전달합니다.</p>
+      </li>
+      <li class="panel">
+        <div><svg class="ic"><use href="#plot"/></svg>02</div>
+        <h3 data-en="Test 12 Pareto candidates">12조합 파레토 실험</h3>
+        <p data-en="Compare model, cache, batching and routing choices on the same requests. Keep only options that pass all four checks.">같은 요청으로 모델·캐시·배치·라우팅 조합을 비교하고 네 가지 평가 기준을 모두 통과한 후보만 남깁니다.</p>
+      </li>
+      <li class="panel">
+        <div><svg class="ic"><use href="#git"/></svg>03</div>
+        <h3 data-en="Ship a canary .patch">카나리 .patch 납품</h3>
+        <p data-en="Run the regression suite, then roll out to 10%, 50% and 100% of traffic. Roll back with one flag.">회귀 테스트 후 트래픽을 10% → 50% → 100%로 늘립니다. 문제가 생기면 플래그 하나로 되돌립니다.</p>
+      </li>
+      <li class="panel">
+        <div><svg class="ic"><use href="#shield"/></svg>04</div>
+        <h3 data-en="Keep CI protection in place">CI 가드 영구 방어</h3>
+        <p data-en="Block cache breaks and cost spikes on future PRs. Each comment identifies the line and its projected monthly cost.">다음 PR부터 캐시 파괴와 비용 급증을 차단합니다. 문제가 된 코드 줄과 월 예상 비용을 댓글로 확인하세요.</p>
+      </li>
+    </ol>
+  </section>
+
+  <section id="pareto" class="service">
+    <div class="eyebrow"><svg class="ic"><use href="#plot"/></svg><span data-en="CTO Pareto report">CTO 파레토 리포트</span></div>
+    <h2 data-en="Compare cost, quality and latency before rollout">비용과 품질, 응답 시간을 배포 전에 비교하세요</h2>
+    <div class="panel preview">
+      <div class="preview-intro">
+        <span class="tag" data-en="Sample workload demo · Estimates">샘플 워크로드 데모 · 추정치</span>
+        <span data-en="B2B SaaS support &amp; RAG agent · 200 anonymized traces">B2B SaaS 고객 지원·RAG 에이전트 · 익명화된 호출 200건</span>
+      </div>
+      <div class="strategies" role="group" aria-labelledby="strategy-label">
+        <span class="sr-only" id="strategy-label" data-en="Choose a strategy">전략 선택</span>
+        <button type="button" data-strategy="conservative" aria-pressed="false" aria-controls="scenario">
+          <strong data-en="Conservative">보수적</strong><span data-en="Quality 100.0%">품질 100.0%</span>
+        </button>
+        <button type="button" data-strategy="balanced" aria-pressed="true" aria-controls="scenario">
+          <strong data-en="Balanced">균형</strong> <b class="tag" data-en="Recommended">추천</b><span data-en="Quality 99.4%">품질 99.4%</span>
+        </button>
+        <button type="button" data-strategy="aggressive" aria-pressed="false" aria-controls="scenario">
+          <strong data-en="Aggressive">공격적</strong><span data-en="Quality 98.6%">품질 98.6%</span>
+        </button>
+      </div>
+      <div id="scenario" aria-live="polite" aria-atomic="true"></div>
+      <div class="rejection">
+        <svg class="ic"><use href="#alert"/></svg>
+        <div>
+          <strong data-en="A blanket switch to a smaller model failed automatically at 91.2% quality.">단순 경량모델 일괄 교체는 품질 91.2%로 자동 탈락</strong>
+          <span data-en="The minimum is 98% even if the new model costs less.">비용이 더 낮아도 품질 기준 98%를 넘지 못하면 배포 대상에서 제외합니다.</span>
+        </div>
+      </div>
+      <a class="btn primary report-link" href="./pareto-report.html"><span data-en="Open the full interactive CTO Pareto demo (includes the 200-trace diff viewer)">인터랙티브 CTO 파레토 리포트 전체 데모 열기 (200건 Diff 뷰어 포함)</span><svg class="ic"><use href="#external"/></svg></a>
+    </div>
+  </section>
+
+  <section id="pricing" class="service">
+    <div class="eyebrow"><svg class="ic"><use href="#shield"/></svg><span data-en="CI Guard &amp; pricing">CI 가드·요금</span></div>
+    <h2 data-en="Catch the next cost spike in the pull request">비용을 늘리는 코드를 PR에서 차단하세요</h2>
+    <div class="guard">
+      <article class="panel comment">
+        <header>
+          <svg class="ic"><use href="#bot"/></svg>
+          <strong>tokenleak-guard</strong>
+          <span data-en="PR #128 · Preview">PR #128 · 예시</span>
+          <b class="tag blocked" data-en="Merge blocked">병합 차단</b>
+        </header>
+        <div class="comment-body">
+          <h3><span data-en="Monthly exposure · 100k calls">월 10만 호출 기준 예상 누수액</span><b>+$2,350</b></h3>
+          <ul class="findings">
+            <li><code>TL001</code><div><code>llm/client.py:42</code><span data-en="Uncached system prompt">시스템 프롬프트 캐싱 누락</span></div><b>+$950</b></li>
+            <li><code>TL002</code><div><code>prompts/chat.ts:18</code><span data-en="Timestamp breaks the cached prefix">접두사에 넣은 시각이 캐시를 무효화</span></div><b>+$680</b></li>
+            <li><code>TL004</code><div><code>rag/rerank.py:87</code><span data-en="N+1 model calls inside a loop">반복문 안에서 LLM을 N+1회 호출</span></div><b>+$720</b></li>
+          </ul>
+        </div>
+      </article>
+      <article class="workflow">
+        <div class="chart-head">
+          <h3 data-en="GitHub Actions example">GitHub Actions 예시</h3>
+          <button class="btn" type="button" id="copy-yaml"><svg class="ic"><use href="#copy"/></svg><span data-en="Copy YAML">YAML 복사</span></button>
+        </div>
+        <pre><code id="guard-yaml">- <b>uses:</b> actions/checkout@v4
+- <b>uses:</b> tokenleak-patroll/tokenleak-patroll.github.io/engine/tokenleak_guard@main
+  <b>with:</b>
+    <b>fail-on:</b> high
+    <b>lang:</b> <span data-en="en">ko</span></code></pre>
+        <p data-en="Add to the steps of a pull_request job with contents: read and pull-requests: write. Make this a required check to block merges.">pull_request 작업의 steps에 추가하세요. contents: read와 pull-requests: write 권한을 설정하고 병합 전 필수 검사로 지정하세요.</p>
+      </article>
+    </div>
+    <h3 class="plans-title" data-en="Plans and success fees">서비스 요금과 성공보수</h3>
+    <div class="plans">
+      <article class="plan panel">
+        <div class="plan-head"><h3 data-en="Self-Serve">셀프서비스</h3><span class="tag" data-en="Free">무료</span></div>
+        <strong data-en="₩0 · $0">₩0</strong>
+        <ul class="checks">
+          <li data-en="Local CSV scanner in your browser">브라우저 로컬 CSV 스캐너</li>
+          <li data-en="Open-source tokenleak-guard AST CLI for 8 leak patterns in Python and TypeScript">오픈소스 tokenleak-guard AST CLI로 Python·TypeScript 8대 누수 탐지</li>
+          <li data-en="Local PII masking with tokenleak-sanitize">tokenleak-sanitize 로컬 개인정보 마스킹 스크립트</li>
+        </ul>
+        <a class="btn" href="#scanner"><span data-en="Run the scanner">무료 스캐너 열기</span><svg class="ic"><use href="#arrow"/></svg></a>
+      </article>
+      <article class="plan panel featured">
+        <div class="plan-head"><h3 data-en="48h Outcome Audit">48시간 성과 진단</h3><span class="tag" data-en="Recommended">추천</span></div>
+        <strong data-en="$0 upfront">착수금 ₩0</strong>
+        <ul class="checks">
+          <li data-en="12 Pareto candidates tested on 200 production traces">실트래픽 200건으로 12조합 파레토 Eval</li>
+          <li data-en="Canary .patch or PR and regression tests">카나리 .patch 또는 PR과 회귀 테스트</li>
+          <li data-en="Seven days of measured cost per 1,000 requests (CPK)">7일간 요청 1,000건당 비용(CPK) 실측 검증</li>
+        </ul>
+        <div class="fee-rule">
+          <b data-en="$0 below 15% savings or if any eval fails">15% 미만 또는 Eval 미달 시 ₩0</b>
+          <p data-en="On success, one month of verified savings. Capped at ₩15 million before VAT in Korea or $10,000 internationally.">성공 시 검증된 월 절감액 1개월분입니다. 국내 공급가액 상한 ₩1,500만 + VAT, 해외 상한 $10,000입니다.</p>
+        </div>
+        <a class="btn primary" href="#pilot"><span data-en="Request a free audit">무료 진단 신청</span><svg class="ic"><use href="#arrow"/></svg></a>
+      </article>
+      <article class="plan panel">
+        <div class="plan-head"><h3 data-en="TokenLeak Guard Retainer">TokenLeak Guard 구독</h3><span class="tag" data-en="Monthly">월 구독</span></div>
+        <strong data-en="$500–$1,200/mo">₩70만~₩150만/월</strong>
+        <small data-en="₩700,000–₩1,500,000/mo">$500~$1,200/mo</small>
+        <ul class="checks">
+          <li data-en="CI blocks cache breaks and cost spikes on every PR">모든 PR에서 캐시 파괴·비용 폭증 자동 차단</li>
+          <li data-en="Quarterly automated benchmarks for new models and price cuts">분기별 신모델·단가 인하 자동 재벤치마크</li>
+          <li data-en="Follow-up PR proposals with measured savings">추가 절감 효과를 검증한 PR 제안</li>
+        </ul>
+        <a class="btn" href="#pilot"><span data-en="Discuss CI coverage">CI 가드 상담 신청</span><svg class="ic"><use href="#arrow"/></svg></a>
+      </article>
+    </div>
+  </section>
+
+  <section id="case" class="panel"></section>
+  <section id="faq" class="service">
+    <div>
+      <div class="eyebrow"><svg class="ic"><use href="#question"/></svg><span data-en="CTO FAQ">CTO 질문과 답변</span></div>
+      <h2 data-en="Before you start">진단 전 자주 묻는 질문</h2>
+    </div>
+    <div class="questions">
+      <details>
+        <summary data-en="Can our engineers do this themselves with Cursor or Claude?">우리 개발자가 Cursor/Claude로 직접 고치면 되지 않나요?</summary>
+        <p data-en="Yes. Use the scanner to prioritize fixes. The audit replays the same 200 traces across 12 options, compares quality and latency, then delivers a reversible patch and tests your team can rerun.">네. 무료 스캐너로 우선순위를 정해 직접 고칠 수 있습니다. 진단을 맡기면 같은 요청 200건으로 12가지 조합의 품질과 지연 시간을 비교하고, 되돌릴 수 있는 패치와 팀이 다시 실행할 테스트를 드립니다.</p>
+      </details>
+      <details>
+        <summary data-en="Do you need access to our entire GitHub repository?">GitHub 전체 레포지토리 권한을 줘야 하나요?</summary>
+        <p data-en="No. The scanner processes CSVs in your browser. For an audit, mask sensitive data locally with tokenleak-sanitize and share only the anonymized traces, billing data and 1–3 relevant files. Apply the .patch yourself or invite us to a dedicated PR branch.">아니요. CSV 스캔은 브라우저에서 끝납니다. 정밀 진단은 tokenleak-sanitize로 민감한 정보를 가린 뒤 호출 기록과 청구 데이터, 관련 파일 1~3개만 전달하면 됩니다. .patch는 직접 적용할 수 있고 전용 PR 브랜치 초대는 선택입니다.</p>
+      </details>
+      <details>
+        <summary data-en="What if lower costs mean worse answers?">비용 줄이다가 AI 답변 품질이 떨어지면 어떡하죠?</summary>
+        <p data-en="Two judges compare answers in both orders against your rubric. We require at least 98% wins or ties, 99.5% schema compliance and acceptable latency. A failed check stops rollout and cancels the fee.">두 심판 모델이 답변 순서를 바꿔가며 팀의 기준으로 평가합니다. 승리·동률 비율 98% 이상, 스키마 통과율 99.5% 이상, 약정 지연 시간 이내여야 합니다. 하나라도 미달하면 배포를 중단하고 성공보수를 받지 않습니다.</p>
+      </details>
+      <details>
+        <summary data-en="Can Anthropic prompt caching increase our bill?">Anthropic 프롬프트 캐싱을 켰는데 오히려 비용이 늘 수도 있다던데요?</summary>
+        <p data-en="Yes. In the sample model, requests 12 minutes apart miss a 5-minute cache every time. The cached prefix then costs 25% more to write. We replay actual timestamps with no cache, a 5-minute TTL and a 1-hour TTL, including read and write costs.">네. 예를 들어 12분마다 호출하면 5분 캐시가 매번 만료돼 고정 입력에 쓰기 요금 25%가 더 붙습니다. 실제 호출 시각으로 캐시 미사용, 5분, 1시간을 각각 재현해 읽기·쓰기 비용까지 비교합니다.</p>
+      </details>
+      <details>
+        <summary data-en="How do you separate savings from a drop in traffic?">트래픽이 줄어서 비용이 줄어든 걸로 착각하면 어떡하죠?</summary>
+        <p data-en="We compare cost per 1,000 requests for seven days before and after rollout at baseline unit prices. Cache writes, routing and retries count. Lower volume alone cannot earn a success fee.">적용 전후 각 7일의 사용량에 적용 전 단가를 동일하게 적용해 요청 1,000건당 비용(CPK)을 비교합니다. 캐시 쓰기, 라우팅, 재시도까지 포함하므로 요청 수만 줄어서는 성공보수가 발생하지 않습니다.</p>
+      </details>
+    </div>
+  </section>
+
+  <section id="pilot" class="panel">
+    <div class="offer">
+      <div class="eyebrow"><svg class="ic"><use href="#shield"/></svg><span data-en="Risk-free pilot">성과조건부 파일럿</span></div>
+      <h2 data-en="Request a free 48-hour audit">48시간 무료 진단 신청</h2>
+      <p data-en="Identify costly code paths and get an estimate before committing to a refactor.">비용이 새는 코드 경로와 예상 절감액을 확인한 뒤 리팩토링 진행 여부를 결정하세요.</p>
+      <div id="fee"></div>
+    </div>
+    <form id="intake" novalidate>
+      <label><span data-en="Company / Team">회사명 / 팀명</span><input name="name" autocomplete="organization" maxlength="70" required></label>
+      <label><span data-en="Work email">업무 이메일</span><input name="email" type="email" autocomplete="email" maxlength="100" required></label>
+      <label><span data-en="Stack / Provider">기술 스택 / 공급사</span><input name="stack" maxlength="100" placeholder="Python, OpenAI" required></label>
+      <label><span data-en="Monthly spend (USD)">월 지출 구간 (USD)</span><select name="spend" required>
+        <option value="" data-en="Select a range">구간 선택</option><option>&lt; $1,000</option><option>$1,000 – $4,999</option><option>$5,000 – $9,999</option><option>$10,000 – $49,999</option><option>$50,000+</option>
+      </select></label>
+      <label class="wide"><span data-en="Engagement mode">진행 방식 선택</span>
+        <span class="mode-control">
+        <select name="mode" required>
+          <option value="csv" data-en="Stage 1: Start with billing CSV only">1단계: 청구서 CSV만 먼저 진단</option>
+          <option value="patch" data-en="Stage 2: Share 1–3 anonymized files (.patch delivery, no repo access)">2단계: 익명화 파일 1~3개 전달 (.patch 납품, 레포 권한 0%)</option>
+          <option value="pr" data-en="Stage 3: Invite us to a dedicated PR branch">3단계: 전용 PR 브랜치 초대</option>
+        </select>
+        <span id="mode-detail" aria-hidden="true"></span>
+        </span>
+      </label>
+      <label class="wide"><span data-en="Repository / Notes (optional)">저장소 / 요청 사항 (선택)</span><textarea name="notes" rows="2" maxlength="600"></textarea></label>
+      <small class="wide" data-en="Only these fields go into your draft. Leave out API keys and sensitive data. Review and send in your email app.">입력한 내용만 메일 초안에 포함됩니다. API 키와 민감한 정보는 제외하고 메일 앱에서 확인 후 전송하세요.</small>
+      <div class="wide" role="alert" id="form-error" hidden></div>
+      <div class="wide form-buttons">
+        <button class="btn primary" type="submit"><svg class="ic"><use href="#mail"/></svg><span data-en="Open email draft">메일 초안 열기</span></button>
+        <button type="button" class="btn" id="json"><svg class="ic"><use href="#copy"/></svg><span data-en="Copy JSON">JSON 복사</span></button>
+        <button type="button" class="btn" id="text"><svg class="ic"><use href="#copy"/></svg><span data-en="Copy text">텍스트 복사</span></button>
+      </div>
+    </form>
+  </section>
+</main>
+<footer class="wrap">와이엘디에이치 (488-13-02187) <span>·</span> <a href="mailto:developer.ohead@gmail.com">developer.ohead@gmail.com</a></footer>
+<dialog id="dialog" aria-labelledby="dialog-title"><div class="dialog-head"><h2 id="dialog-title"></h2><button class="quiet" id="close-dialog"><svg class="ic"><use href="#close"/></svg></button></div><div id="dialog-body"></div></dialog>
+<div role="status" class="toast" hidden></div>
+</body>
+</html>
